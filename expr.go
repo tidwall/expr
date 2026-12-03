@@ -604,9 +604,30 @@ func fact(left Value, op byte, expr string, ctx *evalContext,
 	if len(expr) == 0 {
 		return Undefined, errSyntax()
 	}
+	// a unary sign may follow a multiplicative operator, such as 2 * -3
+	neg := false
+	if expr[0] == '-' || expr[0] == '+' {
+		rest := trim(expr[1:])
+		if len(rest) == 0 || rest[0] == '-' || rest[0] == '+' {
+			return Undefined, errSyntax()
+		}
+		if expr[0] == '-' && len(rest) == len(expr)-1 &&
+			(rest[0] >= '0' && rest[0] <= '9' || rest[0] == '.') {
+			// signed numeric literal, handled by evalAtom
+		} else {
+			neg = expr[0] == '-'
+			expr = rest
+		}
+	}
 	right, err := evalAtom(expr, ctx)
 	if err != nil {
 		return Undefined, err
+	}
+	if neg {
+		right, err = mul(right, Float64(-1), ctx)
+		if err != nil {
+			return Undefined, err
+		}
 	}
 	switch op {
 	case '*':
@@ -697,6 +718,11 @@ func evalSums(expr string, ctx *evalContext) (Value, error) {
 			}
 			if i > 0 && (expr[i-1] == 'e' || expr[i-1] == 'E') {
 				// scientific notation
+				continue
+			}
+			if j := lastNonSpace(expr[:i]); j >= 0 &&
+				(expr[j] == '*' || expr[j] == '/' || expr[j] == '%') {
+				// unary sign following a multiplicative operator
 				continue
 			}
 			if neg {
@@ -1524,6 +1550,15 @@ var chars = [256]uint8{
 	'0': 2, '1': 2, '2': 2, '3': 2, '4': 2, '5': 2, '6': 2, '7': 2, // hex
 	'8': 2, '9': 2, 'a': 2, 'b': 2, 'c': 2, 'd': 2, 'e': 2, 'f': 2,
 	'A': 2, 'B': 2, 'C': 2, 'D': 2, 'E': 2, 'F': 2,
+}
+
+func lastNonSpace(s string) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if !isspace(s[i]) {
+			return i
+		}
+	}
+	return -1
 }
 
 func isspace(c byte) bool {
